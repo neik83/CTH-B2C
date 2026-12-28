@@ -63,10 +63,11 @@ details{margin-top:8px;font-size:12px}summary{cursor:pointer;color:var(--mute)}
       <input type="date" id="sdatep" aria-label="Ngày" style="flex:1 1 0;min-width:0;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:3px 4px">
       <select id="sdate" aria-label="Mốc nhanh" style="flex:1 1 0;min-width:0"></select>
     </div>
+    <div class="btns"><button id="snow" aria-pressed="false" style="flex:1">Bây giờ</button></div><p class="sub" id="snowt" style="margin:3px 0 0"></p>
     <label class="sub" id="sdlbl" for="sdoy" style="display:block;margin:4px 0 0"></label>
     <input type="range" id="sdoy" aria-label="Ngày trong năm" min="1" max="365" step="1" style="width:100%">
     <label class="sub" id="shlbl" for="shour" style="display:block;margin:4px 0 0"></label>
-    <input type="range" id="shour" aria-label="Giờ" min="6" max="18" step="0.25" value="9" style="width:100%">
+    <input type="range" id="shour" aria-label="Giờ" min="300" max="1140" step="1" value="540" style="width:100%">
     <p class="sub" id="sread" style="margin:2px 0 0"></p><p class="sub" id="sloc" style="margin:2px 0 0"></p>
   </div>
   <h2>Số liệu</h2><ul class="facts" id="facts"></ul>
@@ -1206,7 +1207,7 @@ function setDOY(d){DOY=Math.min(Math.max(Math.round(d),1),DIY);syncDateUI();upda
 sun.castShadow=true; sun.shadow.mapSize.set(4096,4096); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.015; sun.target.position.copy(C);
 {const c=sun.shadow.camera; c.left=c.bottom=-rad*1.1; c.right=c.top=rad*1.1; c.near=1; c.far=rad*6;}
 function updateSun(){
-  const h=+$('shour').value,[el,az]=sunPos(DOY,h),H=Math.floor(h),M=Math.round((h-H)*60),dt=doyToDate(DOY);
+  const h=+$('shour').value/60,[el,az]=sunPos(DOY,h),H=Math.floor(h),M=Math.round((h-H)*60),dt=doyToDate(DOY);
   $('shlbl').textContent='Giờ: '+pad2(H)+':'+pad2(M);
   $('sread').textContent=pad2(dt.getUTCDate())+'/'+pad2(dt.getUTCMonth()+1)+' '+pad2(H)+':'+pad2(M)+' · cao độ '+vn(el,1)+'° · phương vị '+vn(az,0)+'°'+(el<=0?' (chưa mọc/đã lặn)':'');
   const a=(az-FA2)*R,e=Math.max(el,.5)*R; sun.position.copy(C).addScaledVector(new THREE.Vector3(Math.cos(a)*Math.cos(e),-Math.sin(a)*Math.cos(e),Math.sin(e)),rad*3);
@@ -1219,13 +1220,24 @@ function setShadow(on){
 }
 syncDateUI();
 $('shadow').onchange=e=>setShadow(e.target.checked);
-$('sdoy').oninput=e=>setDOY(+e.target.value);
-$('sdate').onchange=e=>{if(e.target.value==='')return;const [,m,d]=MARKS[+e.target.value];setDOY(mdToDoy(m,d));};
+$('sdoy').oninput=e=>{live(0);setDOY(+e.target.value);};
+$('sdate').onchange=e=>{if(e.target.value==='')return;live(0);const [,m,d]=MARKS[+e.target.value];setDOY(mdToDoy(m,d));};
 $('sdatep').onchange=e=>{ /* nhận mọi năm 1950-2100; đang gõ dở năm (0002, 0020…) thì chờ gõ xong */
   const [y,m,d]=e.target.value.split('-').map(Number); if(!(y>=1950&&y<=2100))return;
-  YEAR=y; DIY=isLeap(y)?366:365; setDOY(mdToDoy(m,d));
+  live(0);YEAR=y; DIY=isLeap(y)?366:365; setDOY(mdToDoy(m,d));
 }; $('sdatep').onblur=syncDateUI;
-$('shour').oninput=updateSun;
+$('shour').oninput=()=>{live(0);updateSun();};
+/* "Bây giờ": đúng phút hiện tại theo đồng hồ trình duyệt, đổi sang giờ tại công trình, tự cập nhật mỗi phút; kéo thanh trượt hoặc chọn ngày thì dừng. Ban đêm giữ lúc còn nắng gần nhất */
+let LV=0,LM=-1;
+function live(on){LV=on;LM=-1;$('snow').setAttribute('aria-pressed',!!on);$('snowt').textContent='';if(on)tick();}
+function tick(){
+  if(!LV||document.hidden)return; const n=Math.floor(Date.now()/6e4); if(n===LM)return; LM=n;
+  const loc=t=>new Date(t*6e4+TZ*36e5), mi=l=>l.getUTCHours()*60+l.getUTCMinutes(); let t=n,l;
+  for(let i=0;i<1440;i++,t--){l=loc(t);const m=mi(l);if(m>=300&&m<=1140&&SunCalc.getPosition(new Date(t*6e4),LAT,LON).altitude>0)break;}
+  l=loc(t); YEAR=l.getUTCFullYear(); DIY=isLeap(YEAR)?366:365; $('shour').value=mi(l); setDOY(mdToDoy(l.getUTCMonth()+1,l.getUTCDate()));
+  const N=mi(loc(n)); $('snowt').textContent=t===n?'Đang chạy theo giờ thật tại công trình.':'Bây giờ là '+pad2(Math.floor(N/60))+':'+pad2(N%60)+', không có nắng. Đang hiện lúc còn nắng gần nhất.';
+}
+$('snow').onclick=()=>live(LV?0:1); setInterval(tick,2000); document.addEventListener('visibilitychange',tick);
 $('sloc').textContent='Kim đỏ trên la bàn chỉ hướng Bắc. Mặt trước nhà ở phương vị '+FA+'°'+'.';
 /* la bàn: xoay theo góc nhìn, kim đỏ chỉ Bắc thật, chữ luôn đứng */
 const ND=new THREE.Vector3(Math.cos(FA2*R),Math.sin(FA2*R),0),CR=new THREE.Vector3(); let cA=null;
